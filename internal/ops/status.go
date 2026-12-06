@@ -40,6 +40,7 @@ type List struct {
 	SignedIn bool
 	Linked   bool // a junction or symlink: Desktop never writes through it
 	Chats    int
+	LastUsed bool // account-scoped cached organization hint; confirm before importing
 }
 
 // Status reads the current state. It changes nothing.
@@ -52,18 +53,22 @@ func (e *Env) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	lists, err := e.lists(profiles)
+	unique := map[string]map[string]bool{}
+	lists, err := e.readLists(profiles, func(l List, cards []*claude.Card) error {
+		if unique[l.Account] == nil {
+			unique[l.Account] = map[string]bool{}
+		}
+		for _, card := range cards {
+			unique[l.Account][card.ID()] = true
+		}
+		return nil
+	})
 	if err != nil {
 		return Status{}, err
 	}
 	s := Status{Install: e.Install, Account: e.live(), Current: e.Vault.Current(), Running: running, Lists: lists}
 	for _, p := range profiles {
-		chats := 0
-		for _, l := range lists {
-			if l.Account == p.Account {
-				chats += l.Chats
-			}
-		}
+		chats := len(unique[p.Account])
 		s.Profiles = append(s.Profiles, Profile{
 			Name: p.Name, Account: p.Account, Saved: p.Saved, Chats: chats,
 			Current:  p.Name == s.Current,
@@ -92,6 +97,15 @@ func (e *Env) readLists(profiles []store.Profile, consume func(List, []*claude.C
 		return nil, err
 	}
 	live := e.live()
+	hints := map[string]string{}
+	for _, p := range profiles {
+		if p.Account != "" {
+			hints[p.Account] = claude.LastUsedOrg(p.Dir, p.Account)
+		}
+	}
+	if live != "" {
+		hints[live] = claude.LastUsedOrg(e.Install.DataDir, live)
+	}
 	orgs := map[string]int{}
 	for _, s := range spaces {
 		orgs[s.Account]++
@@ -102,7 +116,7 @@ func (e *Env) readLists(profiles []store.Profile, consume func(List, []*claude.C
 		if err != nil {
 			return nil, err
 		}
-		l := List{Space: s, SignedIn: s.Account == live, Linked: s.Linked(), Chats: len(cards)}
+		l := List{Space: s, SignedIn: s.Account == live, Linked: s.Linked(), Chats: len(cards), LastUsed: hints[s.Account] != "" && hints[s.Account] == s.Org}
 		for _, p := range profiles {
 			if p.Account == s.Account {
 				l.Profiles = append(l.Profiles, p.Name)

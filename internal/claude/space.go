@@ -124,6 +124,26 @@ func LiveAccount(dataDir string) string {
 	return cfg.LastKnownAccountUUID
 }
 
+// LastUsedOrg reads an account-scoped cached hint, not an organization membership
+// guarantee. Callers must still let the user confirm the destination.
+func LastUsedOrg(dataDir, account string) string {
+	data, err := os.ReadFile(filepath.Join(dataDir, "config.json"))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		Account string `json:"lastKnownAccountUuid"`
+		Hint    struct {
+			Account string `json:"accountUuid"`
+			Org     string `json:"orgUuid"`
+		} `json:"sshTransportFlagLastAnswer"`
+	}
+	if json.Unmarshal(data, &cfg) != nil || cfg.Account != account || cfg.Hint.Account != account {
+		return ""
+	}
+	return cfg.Hint.Org
+}
+
 // WriteFileAtomic writes data to a temp file next to path and renames it over path, so Desktop
 // never sees a half-written card.
 func WriteFileAtomic(path string, data []byte) error {

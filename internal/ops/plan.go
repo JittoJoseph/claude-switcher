@@ -87,6 +87,26 @@ func (e *Env) PlanTransfer(from, to List, ids []string, move bool) (Plan, error)
 	if err != nil {
 		return Plan{}, err
 	}
+	return planTransferChats(from, to, picked, move), nil
+}
+
+// PlanImport copies from one explicitly selected list. It never pulls unrelated
+// accounts into the destination, unlike the all-lists merge command.
+func (e *Env) PlanImport(from, to List) (Plan, error) {
+	if from.Dir == "" || to.Dir == "" {
+		return Plan{}, errf(NoList, "ref", "")
+	}
+	if sameDir(from.Dir, to.Dir) {
+		return Plan{}, errf(SameList)
+	}
+	chats, err := e.Chats(from)
+	if err != nil {
+		return Plan{}, err
+	}
+	return planTransferChats(from, to, chats, false), nil
+}
+
+func planTransferChats(from, to List, picked []Chat, move bool) Plan {
 	p := Plan{Kind: Copy, From: from, To: to}
 	if move {
 		p.Kind = Move
@@ -95,7 +115,7 @@ func (e *Env) PlanTransfer(from, to List, ids []string, move bool) (Plan, error)
 		target := filepath.Join(to.Dir, c.ID+".json")
 		p.Steps = append(p.Steps, Step{Action: decide(c.Last, target), Chat: c, Target: target})
 	}
-	return p, nil
+	return p
 }
 
 // PlanMerge plans copying into a list every chat it is missing or holds an older copy of,

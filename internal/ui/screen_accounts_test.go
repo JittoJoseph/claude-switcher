@@ -103,3 +103,46 @@ func TestOlderStatusIsIgnored(t *testing.T) {
 		t.Errorf("status shows %q after an older read, want personal", a.Status.Current)
 	}
 }
+
+// Multi-list destinations remain a choice even when the cached hint matches.
+func TestImportShowsSourceAndDestinationAndCachedHint(t *testing.T) {
+	env, _ := fixture(t)
+	root := filepath.Join(env.Install.DataDir, "claude-code-sessions")
+	put(t, filepath.Join(root, workID, "old-org", "local_old.json"), `{"sessionId":"local_old","title":"Old"}`)
+	put(t, filepath.Join(root, clientID, orgID, "local_unrelated.json"), `{"sessionId":"local_unrelated","title":"Unrelated"}`)
+	put(t, filepath.Join(env.Install.DataDir, "config.json"), `{"lastKnownAccountUuid":"`+workID+`","sshTransportFlagLastAnswer":{"accountUuid":"`+workID+`","orgUuid":"`+orgID+`"}}`)
+	a := newTestApp(t, env, 110, 35)
+	if cmd := press(a, "m"); cmd != nil {
+		t.Fatal("multiple source accounts must require a choice")
+	}
+	if a.dialog == nil || a.dialog.title != i18n.T("ui.import.source") {
+		t.Fatal("source account question missing")
+	}
+	for i, label := range a.dialog.choices {
+		if strings.HasPrefix(label, "personal") {
+			a.dialog.cursor = i
+		}
+	}
+	if cmd := press(a, "enter"); cmd != nil {
+		t.Fatal("multiple destination lists must require a choice")
+	}
+	if a.dialog == nil || len(a.dialog.choices) != 2 || !strings.Contains(a.dialog.choices[0], i18n.T("ui.import.last_used")) {
+		t.Fatal("cached destination should sort first and remain a choice")
+	}
+	cmd := press(a, "enter")
+	if cmd == nil {
+		t.Fatal("expected import plan")
+	}
+	a.Update(cmd())
+	if a.dialog == nil || !strings.Contains(a.dialog.body, "personal") || !strings.Contains(a.dialog.body, orgID[:8]) {
+		t.Fatal("confirmation must identify source and destination")
+	}
+	press(a, "y")
+	a.Update(a.runner.try()())
+	if _, err := os.Stat(filepath.Join(root, workID, orgID, "local_unrelated.json")); !os.IsNotExist(err) {
+		t.Fatal("unselected account was imported")
+	}
+	if _, err := os.Stat(filepath.Join(root, workID, "old-org", "local_"+personID[:8]+"-0000-4000-8000-000000000000.json")); !os.IsNotExist(err) {
+		t.Fatal("import wrote into unselected destination")
+	}
+}

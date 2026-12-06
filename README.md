@@ -178,6 +178,21 @@ For a specific release on macOS or Linux:
 curl -fsSL https://raw.githubusercontent.com/JittoJoseph/claude-switcher/main/install.sh | CLAUDE_SWITCHER_VERSION=v3.0.2 sh
 ```
 
+### Import chats into another account
+
+1. Select the destination account in Accounts.
+2. Press `m` to import chats.
+3. Select the source account, such as your main work account.
+4. If several lists appear, select one source list and one destination list.
+5. Review the source, destination, and change counts before you confirm.
+
+Each list shows its record count. The last-used hint comes from account-scoped cached Desktop metadata and can be outdated.
+Do not import into each destination list in turn. Different folders can contain older copies of the same conversations.
+The account card counts distinct chat IDs across its lists. Individual list counts can add up to a larger number.
+
+The interactive import copies only the selected source list. The CLI `merge` command still combines all other lists.
+Existing records still use timestamp comparison. Imports do not combine divergent transcript histories or delete duplicate records.
+
 ## Commands
 
 Run `claude-switcher --help` or append `--help` to a command for its arguments.

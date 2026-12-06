@@ -267,38 +267,80 @@ func (s *accountsScreen) remove(c *Ctx, p ops.Profile) tea.Cmd {
 	return nil
 }
 
-// merge brings every chat into the profile's chat list, asking which one when its account has
-// several (one per organization).
+// Import selects the source account before asking for any organization folders.
 func (s *accountsScreen) merge(c *Ctx, p ops.Profile) tea.Cmd {
-	var lists []ops.List
-	for _, l := range c.Status.Lists {
-		if p.Account != "" && l.Account == p.Account {
-			lists = append(lists, l)
+	var sources []ops.Profile
+	for _, candidate := range c.Status.Profiles {
+		if candidate.Account != p.Account && candidate.Account != "" && candidate.Chats > 0 {
+			if slices.ContainsFunc(sources, func(other ops.Profile) bool { return other.Account == candidate.Account }) {
+				continue
+			}
+			sources = append(sources, candidate)
 		}
 	}
-	switch len(lists) {
-	case 0:
-		c.Alert(i18n.T("ui.merge.title", "name", p.Name), i18n.T("ui.merge.no_list", "name", p.Name))
+	if len(sources) == 0 {
+		c.Alert(i18n.T("ui.import.source"), i18n.T("ui.import.no_source"))
 		return nil
-	case 1:
-		return planMerge(c, p.Name, lists[0])
 	}
-	labels := make([]string, len(lists))
-	for i, l := range lists {
-		labels[i] = l.Label
+	pick := func(i int) tea.Cmd {
+		return chooseImportList(c, sources[i], true, func(from ops.List) tea.Cmd {
+			return chooseImportList(c, p, false, func(to ops.List) tea.Cmd {
+				env := c.Env
+				return func() tea.Msg {
+					plan, err := env.PlanImport(from, to)
+					return mergePlanMsg{p.Name, plan, err}
+				}
+			})
+		})
 	}
-	c.Choose(i18n.T("ui.merge.pick", "name", p.Name), "", labels, func(i int) tea.Cmd {
-		return planMerge(c, p.Name, lists[i])
-	})
+	if len(sources) == 1 {
+		return pick(0)
+	}
+	labels := make([]string, len(sources))
+	for i, source := range sources {
+		labels[i] = i18n.T("ui.import.account", "name", source.Name, "n", source.Chats)
+	}
+	c.Choose(i18n.T("ui.import.source"), i18n.T("ui.import.source_body"), labels, pick)
 	return nil
 }
 
-func planMerge(c *Ctx, name string, to ops.List) tea.Cmd {
-	env := c.Env
-	return func() tea.Msg {
-		plan, err := env.PlanMerge(to)
-		return mergePlanMsg{name, plan, err}
+func chooseImportList(c *Ctx, profile ops.Profile, source bool, pick func(ops.List) tea.Cmd) tea.Cmd {
+	var lists []ops.List
+	for _, l := range c.Status.Lists {
+		if l.Account == profile.Account && (!source || l.Chats > 0) {
+			lists = append(lists, l)
+		}
 	}
+	if len(lists) == 0 {
+		c.Alert(i18n.T("ui.merge.title", "name", profile.Name), i18n.T("ui.merge.no_list", "name", profile.Name))
+		return nil
+	}
+	// A cached hint sorts first, but never bypasses a multi-list choice.
+	slices.SortStableFunc(lists, func(a, b ops.List) int {
+		if a.LastUsed == b.LastUsed {
+			return 0
+		}
+		if a.LastUsed {
+			return -1
+		}
+		return 1
+	})
+	if len(lists) == 1 {
+		return pick(lists[0])
+	}
+	labels := make([]string, len(lists))
+	for i, l := range lists {
+		labels[i] = i18n.T("ui.import.list", "name", l.Label, "n", l.Chats)
+		if l.LastUsed {
+			labels[i] += i18n.T("ui.import.last_used")
+		}
+	}
+	title := i18n.T("ui.merge.pick", "name", profile.Name)
+	if source {
+		title = i18n.T("ui.import.pick_source", "name", profile.Name)
+	}
+	c.Choose(title, i18n.T("ui.import.list_body"), labels, func(i int) tea.Cmd { return pick(lists[i]) })
+	return nil
 }
 
 func (s *accountsScreen) confirmMerge(c *Ctx, name string, plan ops.Plan) tea.Cmd {
@@ -310,7 +352,7 @@ func (s *accountsScreen) confirmMerge(c *Ctx, name string, plan ops.Plan) tea.Cm
 	}
 	counts := i18n.T("ui.merge.counts", "new", add, "updated", upd, "newer", plan.Count(ops.SkipNewer))
 	env := c.Env
-	c.Confirm(title, counts+"\n"+i18n.T("ui.merge.body"), i18n.T("action.merge"), false, func() tea.Cmd {
+	c.Confirm(title, i18n.T("ui.import.route", "from", plan.From.Label, "to", plan.To.Label)+"\n"+counts+"\n"+i18n.T("ui.merge.body"), i18n.T("action.merge"), false, func() tea.Cmd {
 		return c.Change(change{
 			title: i18n.T("ui.merge.running", "name", name),
 			steps: []string{i18n.T("ui.step.merged", "name", name)},
