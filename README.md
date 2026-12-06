@@ -246,7 +246,7 @@ The switcher does not upload your profiles or conversations.
 
 ## Build and release
 
-Source builds require Go 1.26.10 or later, including the security fixes missing from the initial fork release.
+Source builds require Go 1.26.11 or later, including the security fixes missing from the initial fork release.
 
 ```sh
 git clone https://github.com/JittoJoseph/claude-switcher.git
